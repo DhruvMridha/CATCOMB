@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comb the Cat</title>
+  <style>
+    *, *::before, *::after {
+      margin: 0; padding: 0; box-sizing: border-box;
+      -webkit-user-select: none; user-select: none;
+    }
+
+    :root {
+      --bg:       #0b0b14;
+      --amber:    #f0a030;
+      --amber-lo: rgba(240,160,48,0.22);
+      --cream:    #eaddc9;
+      --muted:    #65594a;
+    }
+
+    html, body { 
+      width: 100%; height: 100%; 
+      overflow: hidden; 
+      touch-action: none; 
+    }
+
+    body {
+      background: var(--bg);
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    body.playing, body.playing * { cursor: none !important; }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 1000;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='250' height='250'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='250' height='250' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      opacity: 0.045;
+      pointer-events: none;
+    }
+
+    .screen {
+      position: fixed; inset: 0;
+      display: flex; align-items: center;
+      justify-content: center; flex-direction: column;
+    }
+    .screen.hidden { display: none !important; }
+
+    #start-screen { gap: 22px; }
+
+    .game-title {
+      font-size: clamp(38px, 9vw, 86px);
+      font-weight: bold;
+      letter-spacing: 0.07em;
+      color: var(--cream);
+      text-shadow: 0 0 40px var(--amber-lo), 0 0 90px rgba(240,160,48,0.07);
+      animation: titleFlicker 7s infinite;
+      line-height: 1;
+      text-align: center;
+    }
+    @keyframes titleFlicker {
+      0%,92%,100% { opacity: 1; }
+      93%  { opacity: 0.82; }
+      94%  { opacity: 1; }
+      96%  { opacity: 0.7; }
+      96.4%{ opacity: 1; }
+    }
+
+    .start-sub {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      text-align: center;
+      line-height: 2.2;
+      margin-top: -6px;
+    }
+
+    .paw-row {
+      color: var(--amber);
+      font-size: 16px;
+      letter-spacing: 10px;
+      opacity: 0.38;
+    }
+
+    #start-btn {
+      margin-top: 4px;
+      padding: 13px 54px;
+      background: transparent;
+      border: 1px solid var(--amber);
+      color: var(--amber);
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+      letter-spacing: 0.38em;
+      text-transform: uppercase;
+      position: relative; overflow: hidden;
+      transition: color 0.22s;
+      cursor: pointer;
+    }
+    #start-btn::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: var(--amber);
+      transform: translateX(-102%);
+      transition: transform 0.22s ease;
+    }
+    #start-btn:hover::before { transform: translateX(0); }
+    #start-btn:hover { color: var(--bg); }
+    #start-btn span { position: relative; z-index: 1; }
+
+    #game-screen { background: var(--bg); }
+
+    #score-display {
+      position: fixed;
+      top: 22px; left: 50%;
+      transform: translateX(-50%);
+      font-size: 17px;
+      letter-spacing: 0.28em;
+      color: var(--amber);
+      text-shadow: 0 0 10px var(--amber-lo);
+      z-index: 50;
+      white-space: nowrap;
+    }
+    .score-num { display: inline-block; min-width: 2ch; }
+    .score-num.pop { animation: sPop 0.18s ease; }
+    @keyframes sPop {
+      0%   { transform: scale(1); color: var(--amber); }
+      50%  { transform: scale(1.55); color: #fff; text-shadow: 0 0 12px #fff; }
+      100% { transform: scale(1); }
+    }
+
+    #cat-container { 
+      position: relative; 
+      width: min(380px, 82vw); 
+      touch-action: none; 
+    }
+    #cat-container::before {
+      content: '';
+      position: absolute; inset: -40px;
+      background: radial-gradient(ellipse at 50% 60%, rgba(210,140,65,0.09) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    #cat-img {
+      width: 100%; display: block;
+      border-radius: 3px; position: relative;
+      transition: filter 0.1s; -webkit-user-drag: none;
+    }
+    #cat-img.squish { animation: squishAnim 0.22s ease; }
+    @keyframes squishAnim {
+      0%   { transform: scale(1,1); }
+      30%  { transform: scale(1.05,0.95); }
+      65%  { transform: scale(0.97,1.03); }
+      100% { transform: scale(1,1); }
+    }
+    #cat-img.looking { filter: saturate(1.15) brightness(1.06); }
+
+    #death-screen { background: #000; padding: 0; }
+    .death-vid { width: 100vw; height: 100vh; object-fit: cover; display: block; }
+    #died-video { object-fit: contain; background: #000; }
+
+    #retry-btn {
+      position: fixed; bottom: 34px; left: 50%;
+      transform: translateX(-50%); padding: 11px 38px;
+      background: transparent; border: 1px solid #555;
+      color: #999; font-family: 'Courier New', monospace;
+      font-size: 11px; letter-spacing: 0.3em;
+      text-transform: uppercase; transition: border-color 0.2s, color 0.2s;
+      z-index: 900; cursor: pointer; animation: fadeInUp 0.4s ease;
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateX(-50%) translateY(12px); }
+      to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+    }
+    #retry-btn:hover { border-color: var(--amber); color: var(--amber); }
+
+    #comb-cursor {
+      position: fixed; top: 0; left: 0;
+      pointer-events: none; z-index: 9998;
+      will-change: transform; display: none;
+    }
+    #comb-canvas { display: block; width: 72px; }
+
+    #particles-layer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 500; overflow: hidden;
+    }
+    .hp {
+      position: absolute; width: 2px; height: 7px; border-radius: 1px;
+      background: linear-gradient(to bottom, #d4a060, #7a4820);
+      animation: hfloat 0.72s ease-out forwards;
+    }
+    @keyframes hfloat {
+      from { opacity: 1; transform: translate(0,0) rotate(var(--r)); }
+      to   { opacity: 0; transform: translate(var(--tx),var(--ty)) rotate(var(--r2)); }
+    }
+  </style>
+</head>
+<body>
+
+<div class="screen" id="start-screen">
+  <div class="game-title">COMB THE CAT</div>
+  <div class="start-sub">slide carefully across the fur<br>don't get caught looking</div>
+  <div class="paw-row">🐾 🐾 🐾</div>
+  <button id="start-btn"><span>▶ &nbsp;START</span></button>
+</div>
+
+<div class="screen hidden" id="game-screen">
+  <div id="score-display">SCORE &thinsp;<span class="score-num" id="score-num">0</span></div>
+  <div id="cat-container">
+    <img id="cat-img" src="normal.jpg" draggable="false" alt="cat">
+  </div>
+</div>
+
+<div class="screen hidden" id="death-screen">
+  <video id="punch-video" class="death-vid" src="punch.mp4" playsinline preload="auto"></video>
+  <video id="died-video"  class="death-vid" src="died.mp4"  playsinline preload="auto" style="display:none"></video>
+  <button id="retry-btn" style="display:none">↺ &nbsp; TRY AGAIN</button>
+</div>
+
+<audio id="boom-audio" src="myinstants.mp3" preload="auto"></audio>
+
+<div id="comb-cursor"><canvas id="comb-canvas"></canvas></div>
+<div id="particles-layer"></div>
+
+<script>
+(() => {
+'use strict';
+
+const startScreen    = document.getElementById('start-screen');
+const gameScreen     = document.getElementById('game-screen');
+const deathScreen    = document.getElementById('death-screen');
+const catContainer   = document.getElementById('cat-container');
+const catImg         = document.getElementById('cat-img');
+const scoreNumEl     = document.getElementById('score-num');
+const combCursor     = document.getElementById('comb-cursor');
+const combCanvas     = document.getElementById('comb-canvas');
+const punchVideo     = document.getElementById('punch-video');
+const diedVideo      = document.getElementById('died-video');
+const boomAudio      = document.getElementById('boom-audio'); // <-- NEW DOM REFERENCE
+const retryBtn       = document.getElementById('retry-btn');
+const particlesLayer = document.getElementById('particles-layer');
+
+let state       = 'start';    
+let catState    = 'normal';   
+let score       = 0;
+let isCombing   = false;      
+let isGracePeriod = false; 
+let switchTid, lookTid;
+let prevX = null, prevY = null, distAcc = 0;
+const DIST_PER_PT = 25;       
+
+const show = el => el.classList.remove('hidden');
+const hide = el => el.classList.add('hidden');
+
+const combSrc = new Image();
+combSrc.src = 'comb.png';
+combSrc.onload = () => {
+  const W = combSrc.naturalWidth, H = combSrc.naturalHeight;
+  combCanvas.width = W; combCanvas.height = H;
+  
+  const displayW = 130; 
+  
+  combCanvas.style.width  = displayW + 'px';
+  combCanvas.style.height = Math.round(displayW * H / W) + 'px';
+  const ctx = combCanvas.getContext('2d');
+  ctx.drawImage(combSrc, 0, 0);
+  
+  try {
+    const id = ctx.getImageData(0, 0, W, H);
+    const d  = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] > 228 && d[i+1] > 228 && d[i+2] > 228) d[i+3] = 0;
+      else if (d[i] > 200 && d[i+1] > 200 && d[i+2] > 200) {
+        const whiteness = (d[i] + d[i+1] + d[i+2]) / 3;
+        d[i+3] = Math.round(((255 - whiteness) / 55) * 255);
+      }
+    }
+    ctx.putImageData(id, 0, 0);
+  } catch(e) {
+    combCanvas.style.opacity = '0.82';
+  }
+};
+combSrc.onerror = () => { combCanvas.style.display = 'none'; };
+
+// --- PC MOUSE CONTROLS ---
+document.addEventListener('mousemove', e => {
+  if (state === 'playing') {
+    combCursor.style.transform = `translate(${e.clientX - 10}px, ${e.clientY - 10}px)`;
+  }
+}, { passive: true });
+
+document.addEventListener('mousedown', () => { isCombing = true; });
+document.addEventListener('mouseup', () => { 
+  isCombing = false; prevX = null; prevY = null; distAcc = 0; 
+});
+catContainer.addEventListener('contextmenu', e => e.preventDefault());
+
+catContainer.addEventListener('mousemove', e => {
+  handleMove(e.clientX, e.clientY);
+});
+
+catContainer.addEventListener('click', e => {
+  if (state !== 'playing' || catState === 'looking') return;
+  spawnHair(e.clientX, e.clientY, 8);
+});
+
+// --- MOBILE TOUCH CONTROLS ---
+catContainer.addEventListener('touchstart', e => {
+  if (state !== 'playing') return;
+  isCombing = true;
+  const touch = e.touches[0];
+  prevX = touch.clientX;
+  prevY = touch.clientY;
+  distAcc = 0;
+  
+  combCursor.style.transform = `translate(${touch.clientX - 10}px, ${touch.clientY - 10}px)`;
+}, { passive: false });
+
+catContainer.addEventListener('touchmove', e => {
+  if (state !== 'playing') return;
+  e.preventDefault(); 
+  
+  const touch = e.touches[0];
+  combCursor.style.transform = `translate(${touch.clientX - 10}px, ${touch.clientY - 10}px)`;
+  
+  handleMove(touch.clientX, touch.clientY);
+}, { passive: false });
+
+catContainer.addEventListener('touchend', () => { 
+  isCombing = false; prevX = null; prevY = null; distAcc = 0; 
+});
+catContainer.addEventListener('touchcancel', () => { 
+  isCombing = false; prevX = null; prevY = null; distAcc = 0; 
+});
+
+// --- UNIFIED MOVEMENT LOGIC ---
+function handleMove(currentX, currentY) {
+  if (state !== 'playing') return;
+
+  if (catState === 'looking') {
+    if (!isGracePeriod) {
+      triggerDeath();
+    }
+    return;
+  }
+
+  if (isCombing) {
+    if (prevX !== null && prevY !== null) {
+      const dx = currentX - prevX; const dy = currentY - prevY;
+      distAcc += Math.sqrt(dx * dx + dy * dy);
+
+      if (distAcc >= DIST_PER_PT) {
+        score++; distAcc -= DIST_PER_PT; addScore(); squishCat(); spawnHair(currentX, currentY);
+      }
+    }
+    prevX = currentX; prevY = currentY;
+  } else {
+    prevX = null; prevY = null;
+  }
+}
+
+// --- VIDEO & AUDIO UNLOCK FIX ---
+function unlockVideosForMobile() {
+  const p1 = punchVideo.play();
+  if (p1 !== undefined) {
+      p1.then(() => { punchVideo.pause(); punchVideo.currentTime = 0; }).catch(() => {});
+  }
+  const p2 = diedVideo.play();
+  if (p2 !== undefined) {
+      p2.then(() => { diedVideo.pause(); diedVideo.currentTime = 0; }).catch(() => {});
+  }
+  // NEW: Unlock the boom audio for mobile too
+  const p3 = boomAudio.play();
+  if (p3 !== undefined) {
+      p3.then(() => { boomAudio.pause(); boomAudio.currentTime = 0; }).catch(() => {});
+  }
+}
+
+// --- GAME LOGIC ---
+document.getElementById('start-btn').addEventListener('click', () => {
+  unlockVideosForMobile();
+  startGame();
+});
+
+retryBtn.addEventListener('click', () => {
+  unlockVideosForMobile();
+  startGame();
+});
+
+function startGame() {
+  score = 0; catState = 'normal'; state = 'playing';
+  distAcc = 0; isCombing = false; isGracePeriod = false; prevX = prevY = null;
+  scoreNumEl.textContent = '0';
+  catImg.src = 'normal.jpg';
+  catImg.classList.remove('looking', 'squish');
+
+  try { punchVideo.pause(); punchVideo.currentTime = 0; } catch(e) {}
+  try { diedVideo.pause();  diedVideo.currentTime  = 0; } catch(e) {}
+  try { boomAudio.pause();  boomAudio.currentTime  = 0; } catch(e) {} // Stop sound if it was playing
+  
+  punchVideo.style.display = 'block'; diedVideo.style.display  = 'none'; retryBtn.style.display   = 'none';
+  hide(startScreen); hide(deathScreen); show(gameScreen);
+  document.body.classList.add('playing'); combCursor.style.display = 'block';
+
+  scheduleSwitch();
+}
+
+function scheduleSwitch() {
+  clearTimeout(switchTid); clearTimeout(lookTid);
+
+  const delay = 1000 + Math.random() * 3000;
+
+  switchTid = setTimeout(() => {
+    catState = 'looking';
+    catImg.src = 'back.jpg';
+    catImg.classList.add('looking');
+
+    // NEW: Play the boom sound effect immediately!
+    try { boomAudio.currentTime = 0; } catch(e) {}
+    boomAudio.play().catch(() => {});
+
+    isGracePeriod = true;
+    setTimeout(() => { isGracePeriod = false; }, 350);
+
+    const dur = 1500 + Math.random() * 1500;
+
+    lookTid = setTimeout(() => {
+      if (state !== 'playing') return;
+      catState = 'normal';
+      catImg.src = 'normal.jpg';
+      catImg.classList.remove('looking');
+      scheduleSwitch();
+    }, dur);
+  }, delay);
+}
+
+function addScore() {
+  scoreNumEl.textContent = score;
+  scoreNumEl.classList.remove('pop');
+  void scoreNumEl.offsetWidth;    
+  scoreNumEl.classList.add('pop');
+}
+
+function squishCat() {
+  catImg.classList.remove('squish');
+  void catImg.offsetWidth;
+  catImg.classList.add('squish');
+}
+
+function spawnHair(x, y, count = 5) {
+  for (let i = 0; i < count; i++) {
+    const p  = document.createElement('div'); p.className = 'hp';
+    p.style.left = (x + (Math.random() - 0.5) * 24) + 'px';
+    p.style.top  = (y + (Math.random() - 0.5) * 24) + 'px';
+    const r  = Math.random() * 360, r2 = r + (Math.random() - 0.5) * 90;
+    const tx = (Math.random() - 0.5) * 56, ty = -(16 + Math.random() * 40);
+    p.style.setProperty('--r',  r  + 'deg'); p.style.setProperty('--r2', r2 + 'deg');
+    p.style.setProperty('--tx', tx + 'px'); p.style.setProperty('--ty', ty + 'px');
+    particlesLayer.appendChild(p);
+    setTimeout(() => p.remove(), 780);
+  }
+}
+
+// --- BULLETPROOF DEATH SEQUENCE ---
+function triggerDeath() {
+  if (state === 'dead') return;
+  state = 'dead';
+  clearTimeout(switchTid); clearTimeout(lookTid);
+
+  // Stop the boom sound if it's currently playing so it doesn't overlap the punch
+  try { boomAudio.pause(); } catch(e) {}
+
+  document.body.classList.remove('playing'); combCursor.style.display = 'none'; particlesLayer.innerHTML = ''; 
+  hide(gameScreen); show(deathScreen);
+
+  punchVideo.style.display = 'block'; diedVideo.style.display  = 'none'; retryBtn.style.display   = 'none';
+  try { punchVideo.currentTime = 0; } catch(e) {}
+  
+  const transitionToDied = () => {
+    punchVideo.style.display = 'none'; 
+    diedVideo.style.display  = 'block';
+    
+    try { diedVideo.currentTime = 0; } catch(e) {}
+    
+    let dPlay = diedVideo.play();
+    if (dPlay !== undefined) {
+       dPlay.catch(err => { retryBtn.style.display = 'block'; });
+    }
+    
+    diedVideo.addEventListener('ended', () => { 
+      retryBtn.style.display = 'block'; 
+    }, { once: true });
+  };
+
+  let pPlay = punchVideo.play();
+  if (pPlay !== undefined) {
+      pPlay.catch(err => {
+          transitionToDied();
+      });
+  }
+
+  punchVideo.addEventListener('ended', transitionToDied, { once: true });
+}
+})();
+</script>
+</body>
+</html>
